@@ -1,0 +1,554 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  signInAnonymously,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  type User,
+} from "firebase/auth";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  addDoc,
+  query,
+  orderBy,
+  onSnapshot,
+  getDocs,
+  serverTimestamp,
+  type Timestamp,
+} from "firebase/firestore";
+import {
+  Send,
+  Trash2,
+  MapPin,
+  User as UserIcon,
+  ShieldCheck,
+  LogOut,
+  MessageSquare,
+  ArrowLeft,
+} from "lucide-react";
+import { auth, db, googleProvider, ADMIN_EMAIL, isFirebaseConfigured } from "./firebase";
+
+interface ChatRoom {
+  id: string;
+  visitorUid: string;
+  visitorName: string;
+  visitorLocation: string;
+  lastMessage: string;
+  unreadByAdmin?: boolean;
+  updatedAt?: Timestamp;
+}
+
+interface ChatMessage {
+  id: string;
+  sender: "visitor" | "admin";
+  text: string;
+  createdAt?: Timestamp;
+}
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdminMode, setIsAdminMode] = useState(
+    () => window.location.search.includes("admin=1") || window.location.pathname === "/admin"
+  );
+
+  // Visitor state
+  const [visitorRoom, setVisitorRoom] = useState<ChatRoom | null>(null);
+  const [nameInput, setNameInput] = useState("");
+  const [locationInput, setLocationInput] = useState("");
+  const [startingChat, setStartingChat] = useState(false);
+
+  // Admin state
+  const [allChats, setAllChats] = useState<ChatRoom[]>([]);
+  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+
+  // Shared messages state
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messageText, setMessageText] = useState("");
+  const [sending, setSending] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const isAdmin = Boolean(
+    user && !user.isAnonymous && user.email === ADMIN_EMAIL
+  );
+
+  // 1. Auth listener
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      if (!currentUser && !isAdminMode) {
+        try {
+          await signInAnonymously(auth);
+          return;
+        } catch (err) {
+          console.error("Anonymous sign-in failed:", err);
+        }
+      }
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, [isAdminMode]);
+
+  // 2. Load Visitor's own chat room
+  useEffect(() => {
+    if (!user || isAdminMode || isAdmin || !isFirebaseConfigured) return;
+
+    const roomRef = doc(db, "chats", user.uid);
+    getDoc(roomRef).then((snap) => {
+      if (snap.exists()) {
+        setVisitorRoom({ id: snap.id, ...(snap.data() as Omit<ChatRoom, "id">) });
+      }
+    });
+  }, [user, isAdminMode, isAdmin]);
+
+  // 3. Admin: Subscribe to all chats
+  useEffect(() => {
+    if (!isAdmin || !isFirebaseConfigured) return;
+
+    const q = query(collection(db, "chats"), orderBy("updatedAt", "desc"));
+    const unsub = onSnapshot(q, (snap) => {
+      const list: ChatRoom[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ChatRoom, "id">),
+      }));
+      setAllChats(list);
+    });
+    return () => unsub();
+  }, [isAdmin]);
+
+  // 4. Subscribe to active 1:1 messages
+  const activeChatId = isAdmin ? selectedChatId : visitorRoom?.id ?? null;
+
+  useEffect(() => {
+    if (!activeChatId || !isFirebaseConfigured) {
+      setMessages([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, "chats", activeChatId, "messages"),
+      orderBy("createdAt", "asc")
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      setMessages(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ChatMessage, "id">),
+        }))
+      );
+      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+    });
+    return () => unsub();
+  }, [activeChatId]);
+
+  // Visitor: Start 1:1 chat with Name + Location
+  const handleStartChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !nameInput.trim() || !locationInput.trim()) return;
+    setStartingChat(true);
+    try {
+      const roomData = {
+        visitorUid: user.uid,
+        visitorName: nameInput.trim(),
+        visitorLocation: locationInput.trim(),
+        lastMessage: "Started a conversation",
+        unreadByAdmin: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, "chats", user.uid), roomData);
+      setVisitorRoom({ id: user.uid, ...roomData } as unknown as ChatRoom);
+    } catch (err) {
+      console.error("Failed to create chat:", err);
+      alert("Could not start chat. Please check Firebase configuration.");
+    } finally {
+      setStartingChat(false);
+    }
+  };
+
+  // Send 1:1 message
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChatId || !messageText.trim() || sending) return;
+    const text = messageText.trim();
+    setMessageText("");
+    setSending(true);
+    try {
+      await addDoc(collection(db, "chats", activeChatId, "messages"), {
+        sender: isAdmin ? "admin" : "visitor",
+        text,
+        createdAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, "chats", activeChatId), {
+        lastMessage: text,
+        updatedAt: serverTimestamp(),
+        unreadByAdmin: !isAdmin,
+      });
+    } catch (err) {
+      console.error("Failed to send message:", err);
+      setMessageText(text);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Admin: Delete a chat and its messages
+  const handleDeleteChat = async (chatId: string) => {
+    if (!isAdmin) return;
+    if (!confirm("Delete this entire conversation permanently?")) return;
+    try {
+      const msgsSnap = await getDocs(collection(db, "chats", chatId, "messages"));
+      await Promise.all(msgsSnap.docs.map((m) => deleteDoc(m.ref)));
+      await deleteDoc(doc(db, "chats", chatId));
+      if (selectedChatId === chatId) setSelectedChatId(null);
+    } catch (err) {
+      console.error("Delete failed:", err);
+    }
+  };
+
+  // Admin: Google Sign-In
+  const handleAdminLogin = async () => {
+    try {
+      const res = await signInWithPopup(auth, googleProvider);
+      if (res.user.email !== ADMIN_EMAIL) {
+        await signOut(auth);
+        alert("Access denied. Only Kishan M. Patil can access the Admin inbox.");
+      }
+    } catch (err) {
+      console.error("Admin login failed:", err);
+    }
+  };
+
+  if (!isFirebaseConfigured) {
+    return (
+      <div className="min-h-screen bg-[#e4e5e5] flex items-center justify-center p-6 text-[#111827]">
+        <div className="max-w-md w-full bg-white rounded-2xl p-8 shadow-md border border-black/10 text-center space-y-4">
+          <MessageSquare className="w-10 h-10 text-blue-600 mx-auto" />
+          <h1 className="text-2xl font-extrabold">Kishan Direct Chat</h1>
+          <p className="text-sm text-[#4B5563]">
+            Firebase environment variables are not configured yet. Add your{" "}
+            <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">VITE_FIREBASE_*</code>{" "}
+            keys in <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">.env</code> to connect Firestore.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#e4e5e5] flex items-center justify-center text-[#111827] font-semibold">
+        Connecting to private chat...
+      </div>
+    );
+  }
+
+  // ADMIN VIEW
+  if (isAdminMode) {
+    if (!isAdmin) {
+      return (
+        <div className="min-h-screen bg-[#e4e5e5] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white rounded-2xl p-8 shadow-md border border-black/10 text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-7 h-7" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-[#111827]">Admin Inbox</h1>
+            <p className="text-sm text-[#4B5563]">
+              Sign in with your Google account (<strong>{ADMIN_EMAIL}</strong>) to view all 1:1 chats and manage conversations.
+            </p>
+            <button
+              onClick={handleAdminLogin}
+              className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-[#111827] hover:bg-blue-600 transition-colors"
+            >
+              Sign in with Google
+            </button>
+            <button
+              onClick={() => setIsAdminMode(false)}
+              className="text-xs text-gray-500 hover:text-black underline"
+            >
+              Back to Visitor Chat
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const activeAdminChat = allChats.find((c) => c.id === selectedChatId);
+
+    return (
+      <div className="min-h-screen bg-[#e4e5e5] flex flex-col">
+        <header className="bg-white border-b border-black/10 px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <ShieldCheck className="w-5 h-5 text-blue-600" />
+            <span className="font-extrabold text-[#111827]">Kishan&apos;s Private 1:1 Inbox</span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">
+              {allChats.length} chats
+            </span>
+          </div>
+          <button
+            onClick={() => signOut(auth)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-red-600"
+          >
+            <LogOut className="w-4 h-4" /> Sign Out
+          </button>
+        </header>
+
+        <div className="flex-1 max-w-6xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 p-4 sm:p-6">
+          {/* Left: Chat List */}
+          <div className="md:col-span-4 bg-white rounded-2xl border border-black/10 overflow-hidden flex flex-col max-h-[78vh]">
+            <div className="p-4 border-b border-gray-100 font-bold text-sm text-[#111827]">
+              All Conversations
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+              {allChats.length === 0 && (
+                <p className="p-6 text-xs text-gray-400 text-center">No chats yet.</p>
+              )}
+              {allChats.map((chat) => (
+                <div
+                  key={chat.id}
+                  onClick={() => setSelectedChatId(chat.id)}
+                  className={`p-4 cursor-pointer transition-colors flex items-start justify-between gap-2 ${
+                    selectedChatId === chat.id ? "bg-blue-50/70" : "hover:bg-gray-50"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-[#111827] truncate">
+                        {chat.visitorName}
+                      </span>
+                      {chat.unreadByAdmin && (
+                        <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                      <MapPin className="w-3 h-3" /> {chat.visitorLocation}
+                    </p>
+                    <p className="text-xs text-gray-600 truncate mt-1">{chat.lastMessage}</p>
+                  </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteChat(chat.id);
+                    }}
+                    title="Delete Chat"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Active 1:1 Thread */}
+          <div className="md:col-span-8 bg-white rounded-2xl border border-black/10 flex flex-col max-h-[78vh] overflow-hidden">
+            {activeAdminChat ? (
+              <>
+                <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+                  <div>
+                    <h2 className="font-bold text-base text-[#111827]">
+                      {activeAdminChat.visitorName}
+                    </h2>
+                    <p className="text-xs text-gray-500 flex items-center gap-1">
+                      <MapPin className="w-3 h-3" /> {activeAdminChat.visitorLocation}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteChat(activeAdminChat.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Chat
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50/30">
+                  {messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`flex ${m.sender === "admin" ? "justify-end" : "justify-start"}`}
+                    >
+                      <div
+                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${
+                          m.sender === "admin"
+                            ? "bg-[#111827] text-white rounded-br-sm"
+                            : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
+                        }`}
+                      >
+                        {m.text}
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                <form onSubmit={handleSendMessage} className="p-4 border-t border-gray-100 flex gap-2">
+                  <input
+                    type="text"
+                    value={messageText}
+                    onChange={(e) => setMessageText(e.target.value)}
+                    placeholder={`Reply to ${activeAdminChat.visitorName}...`}
+                    className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !messageText.trim()}
+                    className="px-4 py-2.5 rounded-xl bg-[#111827] text-white hover:bg-blue-600 transition-colors disabled:opacity-50"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="flex-1 flex items-center justify-center text-sm text-gray-400 p-8">
+                Select a conversation on the left to reply.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // VISITOR VIEW (1:1 Private Chat)
+  return (
+    <div className="min-h-screen bg-[#e4e5e5] flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-xl bg-white rounded-2xl shadow-lg border border-black/10 overflow-hidden flex flex-col h-[82vh] max-h-[720px]">
+        {/* Header */}
+        <div className="px-6 py-4 bg-[#111827] text-white flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <a
+              href="https://kishanm.me"
+              className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"
+              title="Back to Portfolio"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </a>
+            <div>
+              <h1 className="font-bold text-base">
+                {visitorRoom ? `${visitorRoom.visitorName} × Kishan` : "Chat with Kishan M. Patil"}
+              </h1>
+              <p className="text-[11px] text-gray-300">
+                {visitorRoom
+                  ? `Private 1:1 Chat • ${visitorRoom.visitorLocation}`
+                  : "Direct 1:1 Private Conversation"}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setIsAdminMode(true)}
+            className="text-[11px] text-gray-400 hover:text-white transition-colors"
+          >
+            Admin
+          </button>
+        </div>
+
+        {/* Body */}
+        {!visitorRoom ? (
+          <form onSubmit={handleStartChat} className="flex-1 flex flex-col justify-center p-6 sm:p-8 space-y-5">
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold text-[#111827]">Start a 1:1 Chat</h2>
+              <p className="text-sm text-[#4B5563]">
+                Enter your name and location to open your private chat with Kishan. Only you and Kishan can see this conversation.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1.5">
+                Your Name
+              </label>
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  required
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  placeholder="e.g. Rahul Sharma"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1.5">
+                Your Location
+              </label>
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  required
+                  value={locationInput}
+                  onChange={(e) => setLocationInput(e.target.value)}
+                  placeholder="e.g. Bengaluru, India"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={startingChat}
+              className="w-full py-3 rounded-xl font-bold text-sm text-white bg-[#111827] hover:bg-blue-600 transition-colors disabled:opacity-50"
+            >
+              {startingChat ? "Starting Private Chat..." : "Start Chat"}
+            </button>
+          </form>
+        ) : (
+          <>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-gray-50/50">
+              <div className="text-center text-[11px] text-gray-400 my-2">
+                Private 1:1 chat started as <strong>{visitorRoom.visitorName}</strong> ({visitorRoom.visitorLocation})
+              </div>
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`flex ${m.sender === "visitor" ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm shadow-xs ${
+                      m.sender === "visitor"
+                        ? "bg-blue-600 text-white rounded-br-sm"
+                        : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                </div>
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
+
+            <form onSubmit={handleSendMessage} className="p-4 border-t border-gray-100 bg-white flex gap-2">
+              <input
+                type="text"
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                placeholder="Type your message to Kishan..."
+                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              <button
+                type="submit"
+                disabled={sending || !messageText.trim()}
+                className="px-4 py-2.5 rounded-xl bg-[#111827] text-white hover:bg-blue-600 transition-colors disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;

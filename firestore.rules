@@ -1,0 +1,106 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'kishanmpatil1@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(chatId) {
+      return isSignedIn() && request.auth.uid == chatId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // =========================================================================
+    // Domain Validators
+    // =========================================================================
+
+    function isValidChat(data, chatId) {
+      return data.keys().hasAll([
+          'visitorUid',
+          'visitorName',
+          'visitorLocation',
+          'lastMessage',
+          'createdAt',
+          'updatedAt',
+          'unreadByAdmin'
+        ])
+        && data.keys().hasOnly([
+          'visitorUid',
+          'visitorName',
+          'visitorLocation',
+          'lastMessage',
+          'createdAt',
+          'updatedAt',
+          'unreadByAdmin'
+        ])
+        && data.visitorUid is string
+        && data.visitorUid == chatId
+        && isValidString(data.visitorName, 1, 80)
+        && isValidString(data.visitorLocation, 1, 120)
+        && isValidString(data.lastMessage, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.unreadByAdmin is bool;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['sender', 'text', 'createdAt'])
+        && data.keys().hasOnly(['sender', 'text', 'createdAt'])
+        && data.sender is string
+        && (data.sender == 'visitor' || data.sender == 'admin')
+        && isValidString(data.text, 1, 2000)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /chats/{chatId} {
+      allow get: if isAdmin() || isOwner(chatId);
+      allow list: if isAdmin();
+      allow create: if isOwner(chatId)
+        && isValidChat(request.resource.data, chatId)
+        && request.resource.data.visitorUid == request.auth.uid;
+      allow update: if (isAdmin() || isOwner(chatId))
+        && isValidChat(request.resource.data, chatId)
+        && request.resource.data.visitorUid == resource.data.visitorUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || isOwner(chatId);
+        allow create: if isValidMessage(request.resource.data)
+          && (
+            (isOwner(chatId) && request.resource.data.sender == 'visitor')
+            || (isAdmin() && request.resource.data.sender == 'admin')
+          );
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // Default Deny
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
