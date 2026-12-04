@@ -32,6 +32,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { auth, db, googleProvider, ADMIN_EMAIL, isFirebaseConfigured } from "./firebase";
+import { getKishanBotReply } from "./kishanBot";
 
 interface ChatRoom {
   id: string;
@@ -194,6 +195,27 @@ export function App() {
         updatedAt: serverTimestamp(),
         unreadByAdmin: !isAdmin,
       });
+
+      // Instant lightweight 1:1 bot reply for visitors
+      if (!isAdmin && visitorRoom) {
+        const botReply = getKishanBotReply(text, visitorRoom.visitorName);
+        setTimeout(async () => {
+          try {
+            await addDoc(collection(db, "chats", activeChatId, "messages"), {
+              sender: "admin",
+              text: botReply,
+              createdAt: serverTimestamp(),
+            });
+            await updateDoc(doc(db, "chats", activeChatId), {
+              lastMessage: botReply,
+              updatedAt: serverTimestamp(),
+              unreadByAdmin: true,
+            });
+          } catch (botErr) {
+            console.error("Bot reply failed:", botErr);
+          }
+        }, 350);
+      }
     } catch (err: unknown) {
       const msg = (err as { message?: string })?.message || String(err);
       console.error("Failed to send message:", err);
