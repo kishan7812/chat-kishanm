@@ -62,7 +62,7 @@ service cloud.firestore {
       return data.keys().hasAll(['sender', 'text', 'createdAt'])
         && data.keys().hasOnly(['sender', 'text', 'createdAt'])
         && data.sender is string
-        && (data.sender == 'visitor' || data.sender == 'admin')
+        && (data.sender == 'visitor' || data.sender == 'admin' || data.sender == 'bot')
         && isValidString(data.text, 1, 2000)
         && data.createdAt is timestamp;
     }
@@ -87,7 +87,7 @@ service cloud.firestore {
         allow read: if isAdmin() || isOwner(chatId);
         allow create: if isValidMessage(request.resource.data)
           && (
-            (isOwner(chatId) && request.resource.data.sender == 'visitor')
+            (isOwner(chatId) && (request.resource.data.sender == 'visitor' || request.resource.data.sender == 'bot'))
             || (isAdmin() && request.resource.data.sender == 'admin')
           );
         allow update: if false;

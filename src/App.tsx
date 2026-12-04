@@ -46,7 +46,7 @@ interface ChatRoom {
 
 interface ChatMessage {
   id: string;
-  sender: "visitor" | "admin";
+  sender: "visitor" | "admin" | "bot";
   text: string;
   createdAt?: Timestamp;
 }
@@ -202,7 +202,7 @@ export function App() {
         setTimeout(async () => {
           try {
             await addDoc(collection(db, "chats", activeChatId, "messages"), {
-              sender: "admin",
+              sender: "bot",
               text: botReply,
               createdAt: serverTimestamp(),
             });
@@ -263,8 +263,10 @@ export function App() {
       const code = (err as { code?: string })?.code || "";
       if (code === "auth/operation-not-allowed") {
         setAdminError("Google Sign-In is not enabled in Firebase Console yet.");
+      } else if (code === "auth/unauthorized-domain") {
+        setAdminError("Add chat.kishanm.me to Firebase Authorized Domains.");
       } else if (code !== "auth/popup-closed-by-user") {
-        setAdminError("Sign-in failed. Please try again.");
+        setAdminError(`Sign-in failed (${code || "unknown"}). Please try again.`);
       }
       console.error("Admin login failed:", err);
     }
