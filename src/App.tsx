@@ -167,9 +167,10 @@ export function App() {
       };
       await setDoc(doc(db, "chats", user.uid), roomData);
       setVisitorRoom({ id: user.uid, ...roomData } as unknown as ChatRoom);
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || String(err);
       console.error("Failed to create chat:", err);
-      alert("Could not start chat. Please check Firebase configuration.");
+      alert(`Could not start chat: ${msg}`);
     } finally {
       setStartingChat(false);
     }
@@ -193,8 +194,10 @@ export function App() {
         updatedAt: serverTimestamp(),
         unreadByAdmin: !isAdmin,
       });
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || String(err);
       console.error("Failed to send message:", err);
+      alert(`Send failed: ${msg}`);
       setMessageText(text);
     } finally {
       setSending(false);
@@ -215,15 +218,32 @@ export function App() {
     }
   };
 
+  const [adminError, setAdminError] = useState<string | null>(null);
+
   // Admin: Google Sign-In
   const handleAdminLogin = async () => {
+    setAdminError(null);
     try {
       const res = await signInWithPopup(auth, googleProvider);
       if (res.user.email !== ADMIN_EMAIL) {
+        try {
+          await addDoc(collection(db, "unauthorized_attempts"), {
+            email: res.user.email || "unknown",
+            attemptedAt: serverTimestamp(),
+          });
+        } catch {
+          // Silent log
+        }
         await signOut(auth);
-        alert("Access denied. Only Kishan M. Patil can access the Admin inbox.");
+        setAdminError("Invalid email ID");
       }
-    } catch (err) {
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || "";
+      if (code === "auth/operation-not-allowed") {
+        setAdminError("Google Sign-In is not enabled in Firebase Console yet.");
+      } else if (code !== "auth/popup-closed-by-user") {
+        setAdminError("Sign-in failed. Please try again.");
+      }
       console.error("Admin login failed:", err);
     }
   };
@@ -256,26 +276,25 @@ export function App() {
   if (isAdminMode) {
     if (!isAdmin) {
       return (
-        <div className="min-h-screen bg-[#e4e5e5] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-2xl p-8 shadow-md border border-black/10 text-center space-y-5">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
-            <h1 className="text-2xl font-extrabold text-[#111827]">Admin Inbox</h1>
-            <p className="text-sm text-[#4B5563]">
-              Sign in with your Google account (<strong>{ADMIN_EMAIL}</strong>) to view all 1:1 chats and manage conversations.
-            </p>
+        <div className="chat-bg-pattern min-h-screen flex items-center justify-center p-6">
+          <div className="max-w-sm w-full bg-[#161616] text-white rounded-2xl p-8 shadow-xl border border-white/10 text-center space-y-5">
             <button
               onClick={handleAdminLogin}
-              className="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-[#111827] hover:bg-blue-600 transition-colors"
+              className="w-full py-3 px-4 rounded-xl font-bold text-sm text-[#111827] bg-white hover:bg-gray-200 transition-colors cursor-pointer"
             >
-              Sign in with Google
+              Continue with Google
             </button>
+            {adminError && (
+              <p className="text-xs font-semibold text-red-400">{adminError}</p>
+            )}
             <button
-              onClick={() => setIsAdminMode(false)}
-              className="text-xs text-gray-500 hover:text-black underline"
+              onClick={() => {
+                setAdminError(null);
+                setIsAdminMode(false);
+              }}
+              className="text-xs text-gray-400 hover:text-white underline cursor-pointer"
             >
-              Back to Visitor Chat
+              Back
             </button>
           </div>
         </div>
@@ -316,9 +335,8 @@ export function App() {
                 <div
                   key={chat.id}
                   onClick={() => setSelectedChatId(chat.id)}
-                  className={`p-4 cursor-pointer transition-colors flex items-start justify-between gap-2 ${
-                    selectedChatId === chat.id ? "bg-blue-50/70" : "hover:bg-gray-50"
-                  }`}
+                  className={`p-4 cursor-pointer transition-colors flex items-start justify-between gap-2 ${selectedChatId === chat.id ? "bg-blue-50/70" : "hover:bg-gray-50"
+                    }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -377,11 +395,10 @@ export function App() {
                       className={`flex ${m.sender === "admin" ? "justify-end" : "justify-start"}`}
                     >
                       <div
-                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${
-                          m.sender === "admin"
-                            ? "bg-[#111827] text-white rounded-br-sm"
-                            : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
-                        }`}
+                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${m.sender === "admin"
+                          ? "bg-[#111827] text-white rounded-br-sm"
+                          : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
+                          }`}
                       >
                         {m.text}
                       </div>
@@ -419,9 +436,84 @@ export function App() {
   }
 
   // VISITOR VIEW (1:1 Private Chat)
+  if (!visitorRoom) {
+    return (
+      <div className="chat-bg-pattern min-h-screen flex flex-col justify-between">
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+          <div className="login-container">
+            <form onSubmit={handleStartChat} className="login-form">
+              <span className="login-title">PRIVATE</span>
+              <div className="form_control">
+                <input
+                  type="text"
+                  className="input"
+                  required
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                />
+                <label className="label">Username</label>
+              </div>
+              <div className="form_control">
+                <input
+                  type="text"
+                  className="input"
+                  required
+                  value={locationInput}
+                  onChange={(e) => setLocationInput(e.target.value)}
+                />
+                <label className="label">Location</label>
+              </div>
+              <button type="submit" disabled={startingChat}>
+                {startingChat ? "CONNECTING..." : "CONTINUE"}
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <footer className="w-full bg-black text-white border-t border-white/10 px-6 py-8">
+          <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="flex justify-center md:justify-start px-6">
+              <div className="loader-wrapper !m-0 px-4">
+                <span className="loader-letter">k</span>
+                <span className="loader-letter">i</span>
+                <span className="loader-letter">s</span>
+                <span className="loader-letter">h</span>
+                <span className="loader-letter">a</span>
+                <span className="loader-letter">n</span>
+                <div className="loader"></div>
+              </div>
+            </div>
+
+            <div className="text-center md:text-right space-y-2 max-w-md">
+              <p className="text-xs sm:text-sm font-semibold text-white">
+                Private 1:1 Direct Chat &bull; End-to-End Isolated
+              </p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                Your conversation is strictly 1:1 between you and Kishan M. Patil. Other visitors cannot view your messages, and only Kishan has admin access to manage or delete chats.
+              </p>
+              <div className="flex items-center justify-center md:justify-end gap-4 pt-1 text-xs text-gray-400">
+                <a href="https://kishanm.me" className="hover:text-white transition-colors">
+                  Back to kishanm.me
+                </a>
+                <span>&bull;</span>
+                <button
+                  type="button"
+                  onClick={() => setIsAdminMode(true)}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
+                  MY LOGIN
+                </button>
+              </div>
+            </div>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#e4e5e5] flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-xl bg-white rounded-2xl shadow-lg border border-black/10 overflow-hidden flex flex-col h-[82vh] max-h-[720px]">
+    <div className="chat-bg-pattern flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-xl glass-card flex flex-col h-[82vh] max-h-[720px]">
         {/* Header */}
         <div className="px-6 py-4 bg-[#111827] text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -515,11 +607,10 @@ export function App() {
                   className={`flex ${m.sender === "visitor" ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm shadow-xs ${
-                      m.sender === "visitor"
-                        ? "bg-blue-600 text-white rounded-br-sm"
-                        : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
-                    }`}
+                    className={`max-w-[78%] px-4 py-2.5 rounded-2xl text-sm shadow-xs ${m.sender === "visitor"
+                      ? "bg-blue-600 text-white rounded-br-sm"
+                      : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
+                      }`}
                   >
                     {m.text}
                   </div>

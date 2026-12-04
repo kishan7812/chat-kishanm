@@ -1,0 +1,10 @@
+# Kishan M. Patil - Private 1:1 Direct Chat (chat.kishanm.me)
+> Official private 1:1 direct messaging portal for Kishan M. Patil (https://kishanm.me).
+
+## Overview
+- Owner: Kishan M. Patil (Frontend Specialist, Creative Developer, AI Enthusiast)
+- Location: Rajkot, India (IST / UTC+5:30)
+- Purpose: Direct, private 1:1 real-time chat between visitors and Kishan M. Patil.
+- Privacy: Each visitor enters their Name and Location to open an isolated 1:1 conversation. Other visitors cannot view or access anyone else's chat.
+- Main Portfolio: https://kishanm.me
+- Contact Email: kishanmpatil1@gmail.com
