@@ -43,6 +43,9 @@ service cloud.firestore {
           'visitorUid',
           'visitorName',
           'visitorLocation',
+          'visitorEmail',
+          'mode',
+          'expiresAt',
           'lastMessage',
           'createdAt',
           'updatedAt',
@@ -81,7 +84,7 @@ service cloud.firestore {
         && isValidChat(request.resource.data, chatId)
         && request.resource.data.visitorUid == resource.data.visitorUid
         && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isOwner(chatId);
 
       match /messages/{messageId} {
         allow read: if isAdmin() || isOwner(chatId);
@@ -91,7 +94,7 @@ service cloud.firestore {
             || (isAdmin() && request.resource.data.sender == 'admin')
           );
         allow update: if false;
-        allow delete: if isAdmin();
+        allow delete: if isAdmin() || isOwner(chatId);
       }
     }
 

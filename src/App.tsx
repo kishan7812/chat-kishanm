@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import {
   signInAnonymously,
   signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   type User,
@@ -40,6 +42,9 @@ interface ChatRoom {
   visitorUid: string;
   visitorName: string;
   visitorLocation: string;
+  visitorEmail?: string;
+  mode?: "temp" | "permanent";
+  expiresAt?: number;
   lastMessage: string;
   unreadByAdmin?: boolean;
   updatedAt?: Timestamp;
@@ -63,6 +68,10 @@ export function App() {
   const [visitorRoom, setVisitorRoom] = useState<ChatRoom | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [locationInput, setLocationInput] = useState("");
+  const [permNameInput, setPermNameInput] = useState("");
+  const [permEmailInput, setPermEmailInput] = useState("");
+  const [permPasswordInput, setPermPasswordInput] = useState("");
+  const [permError, setPermError] = useState<string | null>(null);
   const [startingChat, setStartingChat] = useState(false);
 
   // Admin state
@@ -100,14 +109,26 @@ export function App() {
     return () => unsub();
   }, [isAdminMode]);
 
-  // 2. Load Visitor's own chat room
+  // 2. Load Visitor's own chat room (and auto-delete if Temp 5h expired)
   useEffect(() => {
     if (!user || isAdminMode || isAdmin || !isFirebaseConfigured) return;
 
     const roomRef = doc(db, "chats", user.uid);
-    getDoc(roomRef).then((snap) => {
+    getDoc(roomRef).then(async (snap) => {
       if (snap.exists()) {
-        setVisitorRoom({ id: snap.id, ...(snap.data() as Omit<ChatRoom, "id">) });
+        const data = snap.data() as Omit<ChatRoom, "id">;
+        if (data.mode === "temp" && data.expiresAt && Date.now() > data.expiresAt) {
+          try {
+            const msgsSnap = await getDocs(collection(db, "chats", user.uid, "messages"));
+            await Promise.all(msgsSnap.docs.map((m) => deleteDoc(m.ref)));
+            await deleteDoc(roomRef);
+          } catch {
+            // ignore cleanup error
+          }
+          setVisitorRoom(null);
+          return;
+        }
+        setVisitorRoom({ id: snap.id, ...data });
       }
     });
   }, [user, isAdminMode, isAdmin]);
@@ -152,7 +173,7 @@ export function App() {
     return () => unsub();
   }, [activeChatId]);
 
-  // Visitor: Start 1:1 chat with Name + Location
+  // Visitor: Start Temp 1:1 chat (5-hour expiry)
   const handleStartChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !nameInput.trim() || !locationInput.trim()) return;
@@ -162,7 +183,9 @@ export function App() {
         visitorUid: user.uid,
         visitorName: nameInput.trim(),
         visitorLocation: locationInput.trim(),
-        lastMessage: "Started a conversation",
+        mode: "temp" as const,
+        expiresAt: Date.now() + 5 * 60 * 60 * 1000,
+        lastMessage: "Started a temp conversation",
         unreadByAdmin: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -178,10 +201,69 @@ export function App() {
     }
   };
 
+  // Visitor: Permanent Account (Email + Password)
+  const handlePermanentAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!permNameInput.trim() || !permEmailInput.trim() || !permPasswordInput.trim()) return;
+    setPermError(null);
+    setStartingChat(true);
+    try {
+      let cred;
+      try {
+        cred = await createUserWithEmailAndPassword(
+          auth,
+          permEmailInput.trim(),
+          permPasswordInput
+        );
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code || "";
+        if (code === "auth/email-already-in-use") {
+          cred = await signInWithEmailAndPassword(
+            auth,
+            permEmailInput.trim(),
+            permPasswordInput
+          );
+        } else {
+          throw err;
+        }
+      }
+      const uid = cred.user.uid;
+      const roomRef = doc(db, "chats", uid);
+      const existing = await getDoc(roomRef);
+      if (existing.exists()) {
+        setVisitorRoom({ id: existing.id, ...(existing.data() as Omit<ChatRoom, "id">) });
+      } else {
+        const roomData = {
+          visitorUid: uid,
+          visitorName: permNameInput.trim(),
+          visitorLocation: "Permanent Account",
+          visitorEmail: permEmailInput.trim(),
+          mode: "permanent" as const,
+          lastMessage: "Started a permanent conversation",
+          unreadByAdmin: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(roomRef, roomData);
+        setVisitorRoom({ id: uid, ...roomData } as unknown as ChatRoom);
+      }
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || "Authentication failed";
+      setPermError(msg);
+    } finally {
+      setStartingChat(false);
+    }
+  };
+
+  const visitorMessageCount = messages.filter((m) => m.sender === "visitor").length;
+  const isTempLimitReached = Boolean(
+    !isAdmin && visitorRoom?.mode === "temp" && visitorMessageCount >= 10
+  );
+
   // Send 1:1 message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeChatId || !messageText.trim() || sending) return;
+    if (!activeChatId || !messageText.trim() || sending || isTempLimitReached) return;
     const text = messageText.trim();
     setMessageText("");
     setSending(true);
@@ -197,9 +279,21 @@ export function App() {
         unreadByAdmin: !isAdmin,
       });
 
-      // Instant lightweight 1:1 bot reply for visitors
+      // Log visitor request to improve bot conversations
       if (!isAdmin && visitorRoom) {
-        const botReply = getKishanBotReply(text, visitorRoom.visitorName);
+        addDoc(collection(db, "bot_logs"), {
+          question: text,
+          visitorName: visitorRoom.visitorName,
+          mode: visitorRoom.mode || "temp",
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+
+        const nextCount = visitorMessageCount + 1;
+        const botReply =
+          visitorRoom.mode === "temp" && nextCount >= 10
+            ? `You've reached the end of this temp session — please create a Permanent account to continue chatting!`
+            : getKishanBotReply(text, visitorRoom.visitorName);
+
         setTimeout(async () => {
           try {
             await addDoc(collection(db, "chats", activeChatId, "messages"), {
@@ -503,33 +597,134 @@ export function App() {
     return (
       <div className="chat-bg-pattern min-h-screen flex flex-col justify-between">
         <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
-          <div className="login-container">
-            <form onSubmit={handleStartChat} className="login-form">
-              <span className="login-title">PRIVATE</span>
-              <div className="form_control">
-                <input
-                  type="text"
-                  className="input"
-                  required
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                />
-                <label className="label">Username</label>
+          <div className="doodle-wrapper">
+            <input
+              type="checkbox"
+              id="doodle-flip"
+              className="doodle-toggle"
+              aria-label="Toggle Temp and Permanent"
+            />
+
+            <div className="doodle-header">
+              <span className="doodle-mode-text login-text">Temp</span>
+              <label className="doodle-switch-label" htmlFor="doodle-flip" tabIndex={0}>
+                <span className="doodle-switch-handle"></span>
+              </label>
+              <span className="doodle-mode-text signup-text">Permanent</span>
+            </div>
+
+            <div className="doodle-card-scene">
+              <svg
+                className="doodle-svg doodle-star"
+                viewBox="0 0 24 24"
+                fill="#ffd166"
+                stroke="var(--ink)"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              <svg
+                className="doodle-svg doodle-sparkle"
+                viewBox="0 0 24 24"
+                fill="#06d6a0"
+                stroke="var(--ink)"
+                strokeWidth="1.5"
+              >
+                <path d="M12 2 Q12 12 22 12 Q12 12 12 22 Q12 12 2 12 Q12 12 12 2 Z" />
+              </svg>
+              <svg
+                className="doodle-svg doodle-swirl"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              >
+                <path d="M3 12 C 3 5 10 5 16 5 C 20 5 21 9 18 12 C 15 15 10 13 12 9 C 14 5 22 9 21 16" />
+              </svg>
+
+              <div className="doodle-card-inner">
+                <div className="doodle-card-front">
+                  <div className="doodle-title">Welcom!</div>
+                  <form className="doodle-form" onSubmit={handleStartChat}>
+                    <div className="doodle-input-wrapper">
+                      <input
+                        className="doodle-input"
+                        name="name"
+                        placeholder="Name"
+                        type="text"
+                        required
+                        value={nameInput}
+                        onChange={(e) => setNameInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="doodle-input-wrapper">
+                      <input
+                        className="doodle-input"
+                        name="location"
+                        placeholder="Location"
+                        type="text"
+                        required
+                        value={locationInput}
+                        onChange={(e) => setLocationInput(e.target.value)}
+                      />
+                    </div>
+                    <button type="submit" disabled={startingChat} className="doodle-btn">
+                      {startingChat ? "..." : "Let's talk!"}
+                    </button>
+                  </form>
+                </div>
+
+                <div className="doodle-card-back">
+                  <div className="doodle-title doodle-title-alt">Join Us!</div>
+                  <form className="doodle-form" onSubmit={handlePermanentAuth}>
+                    <div className="doodle-input-wrapper">
+                      <input
+                        className="doodle-input"
+                        name="username"
+                        placeholder="Name"
+                        type="text"
+                        required
+                        value={permNameInput}
+                        onChange={(e) => setPermNameInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="doodle-input-wrapper">
+                      <input
+                        className="doodle-input"
+                        name="email"
+                        placeholder="Email"
+                        type="email"
+                        required
+                        value={permEmailInput}
+                        onChange={(e) => setPermEmailInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="doodle-input-wrapper">
+                      <input
+                        className="doodle-input"
+                        name="password"
+                        placeholder="Password"
+                        type="password"
+                        required
+                        value={permPasswordInput}
+                        onChange={(e) => setPermPasswordInput(e.target.value)}
+                      />
+                    </div>
+                    {permError && (
+                      <p className="text-[11px] font-bold text-red-600 text-center px-2">
+                        {permError}
+                      </p>
+                    )}
+                    <button type="submit" disabled={startingChat} className="doodle-btn doodle-btn-alt">
+                      {startingChat ? "..." : "Confirm!"}
+                    </button>
+                  </form>
+                </div>
               </div>
-              <div className="form_control">
-                <input
-                  type="text"
-                  className="input"
-                  required
-                  value={locationInput}
-                  onChange={(e) => setLocationInput(e.target.value)}
-                />
-                <label className="label">Location</label>
-              </div>
-              <button type="submit" disabled={startingChat}>
-                {startingChat ? "CONNECTING..." : "CONTINUE"}
-              </button>
-            </form>
+            </div>
           </div>
         </div>
 
@@ -685,14 +880,19 @@ export function App() {
             <form onSubmit={handleSendMessage} className="p-4 border-t border-gray-100 bg-white flex gap-2">
               <input
                 type="text"
+                disabled={isTempLimitReached}
                 value={messageText}
                 onChange={(e) => setMessageText(e.target.value)}
-                placeholder="Type your message to Kishan..."
-                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                placeholder={
+                  isTempLimitReached
+                    ? "Create a Permanent account to continue..."
+                    : "Type your message to Kishan..."
+                }
+                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-gray-100 disabled:cursor-not-allowed"
               />
               <button
                 type="submit"
-                disabled={sending || !messageText.trim()}
+                disabled={sending || !messageText.trim() || isTempLimitReached}
                 className="px-4 py-2.5 rounded-xl bg-[#111827] text-white hover:bg-blue-600 transition-colors disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
