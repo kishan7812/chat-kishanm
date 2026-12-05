@@ -82,8 +82,7 @@ service cloud.firestore {
         && request.resource.data.visitorUid == request.auth.uid;
       allow update: if (isAdmin() || isOwner(chatId))
         && isValidChat(request.resource.data, chatId)
-        && request.resource.data.visitorUid == resource.data.visitorUid
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.visitorUid == resource.data.visitorUid;
       allow delete: if isAdmin() || isOwner(chatId);
 
       match /messages/{messageId} {
