@@ -427,16 +427,44 @@ export function App() {
                   {messages.map((m) => (
                     <div
                       key={m.id}
-                      className={`flex ${m.sender === "admin" ? "justify-end" : "justify-start"}`}
+                      className={`group flex items-end gap-1.5 ${
+                        m.sender === "admin" || m.sender === "bot" ? "justify-end" : "justify-start"
+                      }`}
                     >
+                      {(m.sender === "admin" || m.sender === "bot") && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(activeAdminChat.id, m.id)}
+                          title="Delete message"
+                          className="opacity-60 hover:opacity-100 p-1 text-gray-500 hover:text-red-400 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <div
-                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${m.sender === "admin"
-                          ? "bg-[#111827] text-white rounded-br-sm"
-                          : "bg-white border border-gray-200 text-[#111827] rounded-bl-sm"
-                          }`}
+                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${
+                          m.sender === "admin" || m.sender === "bot"
+                            ? "bg-blue-600 text-white rounded-br-sm"
+                            : "bg-[#222222] border border-white/10 text-gray-100 rounded-bl-sm"
+                        }`}
                       >
-                        {m.text}
+                        <div>{m.text}</div>
+                        {m.sender === "bot" && (
+                          <div className="mt-1 flex justify-end opacity-75" title="Bot reply">
+                            <Bot className="w-3.5 h-3.5" />
+                          </div>
+                        )}
                       </div>
+                      {m.sender === "visitor" && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(activeAdminChat.id, m.id)}
+                          title="Delete message"
+                          className="opacity-60 hover:opacity-100 p-1 text-gray-500 hover:text-red-400 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                   <div ref={messagesEndRef} />
