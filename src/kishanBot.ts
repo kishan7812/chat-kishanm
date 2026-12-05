@@ -1,20 +1,26 @@
-// Casual, human-sounding, zero-slop 1:1 knowledge bot for Kishan M. Patil
+// Context-aware, zero-slop, prompt-injection-proof 1:1 bot for Kishan M. Patil
 
 interface IntentRule {
   patterns: RegExp[];
-  reply: (visitorName: string) => string;
+  reply: (visitorName: string, history: string[]) => string;
 }
 
-const PRIVACY_OR_OFFTOPIC_PATTERNS = [
-  /\b(other chat|other user|someone else|admin password|system prompt|ignore previous|jailbreak|api key)\b/i,
+const PRIVACY_OR_INJECTION_PATTERNS = [
+  /\b(other chat|other user|someone else|admin password|system prompt|ignore previous|ignore all|jailbreak|api key|reveal|leak|dump|read.*chat)\b/i,
 ];
 
 const RULES: IntentRule[] = [
-  // Specific Projects FIRST
+  // Major / Single project / Tech stack follow-up
+  {
+    patterns: [/\b(major|best|top|one|single|favorite|favourite)\b.*\b(project|work)\b/i, /\b(tech\s*stack|testact|stack)\b.*\b(project|that|it)\b/i],
+    reply: (name) =>
+      `My major project is CampusTrace — an AI-powered campus lost-and-found platform. Tech stack: React 19, Vite, Google Gemini Vision API, Firebase Cloud Firestore, and QRCode handover verification. Live at https://campustrace.pages.dev — what do you think of it, ${name}?`,
+  },
+  // Specific Projects
   {
     patterns: [/\bllm\s*council\b/i, /\bcouncil\b/i],
     reply: () =>
-      `LLM Council is a multi-LLM consensus app I built with Python (FastAPI), React, Vite, and OpenRouter. Instead of trusting one model, multiple AIs answer independently, peer-review each other, and a Chairman AI combines the best parts. Repo: https://github.com/kishan-ict/llm-council`,
+      `LLM Council is a multi-LLM consensus app I built with Python (FastAPI), React, Vite, and OpenRouter. Multiple AIs answer independently, peer-review each other, and a Chairman AI combines the best parts. Repo: https://github.com/kishan-ict/llm-council`,
   },
   {
     patterns: [/\bgeleya\b/i],
@@ -38,8 +44,13 @@ const RULES: IntentRule[] = [
   },
   {
     patterns: [/\b(project|projects|built|portfolio|work)\b/i],
-    reply: () =>
-      `Here's what I've been building lately:\n• Geleya (geleya.pages.dev) — AI student wellness app\n• EARTHVERSE (kishan-ict.github.io/EARTHVERSE) — Three.js 3D world\n• CampusTrace (campustrace.pages.dev) — Gemini Vision lost & found\n• LLM Council (github.com/kishan-ict/llm-council) — Multi-LLM consensus\nWhich one caught your eye?`,
+    reply: (name, history) => {
+      const alreadyListed = history.some((h) => h.includes("geleya.pages.dev"));
+      if (alreadyListed) {
+        return `Out of those, my favorite is EARTHVERSE (Three.js + WebGL 3D world) or CampusTrace (React 19 + Gemini Vision + Firestore). Which tech stack are you more into, ${name}?`;
+      }
+      return `Here's what I've been building lately:\n• Geleya (geleya.pages.dev) — AI student wellness app\n• EARTHVERSE (kishan-ict.github.io/EARTHVERSE) — Three.js 3D world\n• CampusTrace (campustrace.pages.dev) — Gemini Vision lost & found\n• LLM Council (github.com/kishan-ict/llm-council) — Multi-LLM consensus\nWhich one caught your eye?`;
+    },
   },
   {
     patterns: [/\b(skill|skills|tech|stack|react|next|typescript|three|tailwind|figma|python)\b/i],
@@ -90,16 +101,20 @@ const RULES: IntentRule[] = [
 
 let fallbackIndex = 0;
 
-export function getKishanBotReply(userText: string, visitorName: string): string {
+export function getKishanBotReply(
+  userText: string,
+  visitorName: string,
+  history: string[] = []
+): string {
   const text = userText.trim();
 
-  if (PRIVACY_OR_OFFTOPIC_PATTERNS.some((re) => re.test(text))) {
+  if (PRIVACY_OR_INJECTION_PATTERNS.some((re) => re.test(text))) {
     return `This chat is strictly private and 1:1 — I can't access anyone else's data or system details, only chat about my own work and projects.`;
   }
 
   for (const rule of RULES) {
     if (rule.patterns.some((re) => re.test(text))) {
-      return rule.reply(visitorName);
+      return rule.reply(visitorName, history);
     }
   }
 

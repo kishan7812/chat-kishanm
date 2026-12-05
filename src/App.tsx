@@ -292,7 +292,11 @@ export function App() {
         const botReply =
           visitorRoom.mode === "temp" && nextCount >= 10
             ? `You've reached the end of this temp session — please create a Permanent account to continue chatting!`
-            : getKishanBotReply(text, visitorRoom.visitorName);
+            : getKishanBotReply(
+                text,
+                visitorRoom.visitorName,
+                messages.map((m) => m.text)
+              );
 
         setTimeout(async () => {
           try {
