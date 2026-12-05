@@ -30,6 +30,7 @@ import {
   LogOut,
   MessageSquare,
   ArrowLeft,
+  Bot,
 } from "lucide-react";
 import { auth, db, googleProvider, ADMIN_EMAIL, isFirebaseConfigured } from "./firebase";
 import { getKishanBotReply } from "./kishanBot";
@@ -223,6 +224,16 @@ export function App() {
       setMessageText(text);
     } finally {
       setSending(false);
+    }
+  };
+
+  // Admin: Delete a single message
+  const handleDeleteMessage = async (chatId: string, messageId: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteDoc(doc(db, "chats", chatId, "messages", messageId));
+    } catch (err) {
+      console.error("Delete message failed:", err);
     }
   };
 
