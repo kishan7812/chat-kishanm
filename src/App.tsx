@@ -328,18 +328,18 @@ export function App() {
     const activeAdminChat = allChats.find((c) => c.id === selectedChatId);
 
     return (
-      <div className="min-h-screen bg-[#e4e5e5] flex flex-col">
-        <header className="bg-white border-b border-black/10 px-6 py-4 flex items-center justify-between">
+      <div className="min-h-screen bg-[#0d0d0d] text-white flex flex-col">
+        <header className="bg-[#161616] border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <ShieldCheck className="w-5 h-5 text-blue-600" />
-            <span className="font-extrabold text-[#111827]">Kishan&apos;s Private 1:1 Inbox</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">
+            <ShieldCheck className="w-5 h-5 text-blue-400" />
+            <span className="font-extrabold text-white">Kishan&apos;s Private 1:1 Inbox</span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-semibold border border-blue-500/30">
               {allChats.length} chats
             </span>
           </div>
           <button
             onClick={() => signOut(auth)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-red-600"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-300 hover:text-red-400 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
@@ -347,13 +347,13 @@ export function App() {
 
         <div className="flex-1 max-w-6xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 p-4 sm:p-6">
           {/* Left: Chat List */}
-          <div className="md:col-span-4 bg-white rounded-2xl border border-black/10 overflow-hidden flex flex-col max-h-[78vh]">
-            <div className="p-4 border-b border-gray-100 font-bold text-sm text-[#111827]">
+          <div className="md:col-span-4 bg-[#161616] rounded-2xl border border-white/10 overflow-hidden flex flex-col max-h-[78vh]">
+            <div className="p-4 border-b border-white/10 font-bold text-sm text-white">
               All Conversations
             </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+            <div className="flex-1 overflow-y-auto divide-y divide-white/10">
               {allChats.length === 0 && (
-                <p className="p-6 text-xs text-gray-400 text-center">No chats yet.</p>
+                <p className="p-6 text-xs text-gray-500 text-center">No chats yet.</p>
               )}
               {allChats.map((chat) => (
                 <div
@@ -392,7 +392,7 @@ export function App() {
           </div>
 
           {/* Right: Active 1:1 Thread */}
-          <div className="md:col-span-8 bg-white rounded-2xl border border-black/10 flex flex-col max-h-[78vh] overflow-hidden">
+          <div className="md:col-span-8 bg-[#161616] rounded-2xl border border-white/10 flex flex-col max-h-[78vh] overflow-hidden">
             {activeAdminChat ? (
               <>
                 <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
