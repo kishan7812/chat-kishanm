@@ -86,7 +86,7 @@ export function App() {
   const [allChats, setAllChats] = useState<ChatRoom[]>([]);
   const [spamAttempts, setSpamAttempts] = useState<SpamAttempt[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [adminFilter, setAdminFilter] = useState<"all" | "temp" | "permanent" | "spam">("all");
+  const [adminFilter, setAdminFilter] = useState<"all" | "spam">("all");
 
   // Shared messages state
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -283,15 +283,10 @@ export function App() {
     }
   };
 
-  const visitorMessageCount = messages.filter((m) => m.sender === "visitor").length;
-  const isTempLimitReached = Boolean(
-    !isAdmin && visitorRoom?.mode === "temp" && visitorMessageCount >= 10
-  );
-
   // Send 1:1 message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeChatId || !messageText.trim() || sending || isTempLimitReached) return;
+    if (!activeChatId || !messageText.trim() || sending) return;
     const text = messageText.trim();
     setMessageText("");
     setSending(true);
@@ -316,15 +311,11 @@ export function App() {
           createdAt: serverTimestamp(),
         }).catch(() => {});
 
-        const nextCount = visitorMessageCount + 1;
-        const botReply =
-          visitorRoom.mode === "temp" && nextCount >= 10
-            ? `You've reached the end of this temp session — please create a Permanent account to continue chatting!`
-            : getKishanBotReply(
-                text,
-                visitorRoom.visitorName,
-                messages.map((m) => m.text)
-              );
+        const botReply = getKishanBotReply(
+          text,
+          visitorRoom.visitorName,
+          messages.map((m) => m.text)
+        );
 
         setTimeout(async () => {
           try {
@@ -489,8 +480,8 @@ export function App() {
           <div className="md:col-span-4 bg-[#161616] rounded-2xl border border-white/10 overflow-hidden flex flex-col max-h-[78vh]">
             <div className="p-4 border-b border-white/10 space-y-3">
               <div className="font-bold text-sm text-white">All Conversations</div>
-              <div className="grid grid-cols-4 gap-1 bg-[#0d0d0d] p-1 rounded-xl border border-white/10 text-[11px] font-semibold">
-                {(["all", "temp", "permanent", "spam"] as const).map((tab) => (
+              <div className="grid grid-cols-2 gap-1 bg-[#0d0d0d] p-1 rounded-xl border border-white/10 text-xs font-semibold">
+                {(["all", "spam"] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -503,7 +494,7 @@ export function App() {
                         : "text-gray-400 hover:text-white"
                     }`}
                   >
-                    {tab === "spam" ? `Spam (${spamAttempts.length})` : tab}
+                    {tab === "spam" ? `Spam (${spamAttempts.length})` : "All Chats"}
                   </button>
                 ))}
               </div>
@@ -548,12 +539,10 @@ export function App() {
                 </>
               ) : (
                 <>
-                  {allChats.filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter).length === 0 && (
-                    <p className="p-6 text-xs text-gray-500 text-center">No {adminFilter === "all" ? "" : adminFilter} chats yet.</p>
+                  {allChats.length === 0 && (
+                    <p className="p-6 text-xs text-gray-500 text-center">No chats yet.</p>
                   )}
-                  {allChats
-                    .filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter)
-                    .map((chat) => (
+                  {allChats.map((chat) => (
                 <div
                   key={chat.id}
                   onClick={() => setSelectedChatId(chat.id)}
@@ -739,38 +728,7 @@ export function App() {
               </svg>
 
               <div className="doodle-card-inner">
-                <div className="doodle-card-front">
-                  <div className="doodle-title">Welcom!</div>
-                  <form className="doodle-form" onSubmit={handleStartChat}>
-                    <div className="doodle-input-wrapper">
-                      <input
-                        className="doodle-input"
-                        name="name"
-                        placeholder="Name"
-                        type="text"
-                        required
-                        value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value)}
-                      />
-                    </div>
-                    <div className="doodle-input-wrapper">
-                      <input
-                        className="doodle-input"
-                        name="location"
-                        placeholder="Location"
-                        type="text"
-                        required
-                        value={locationInput}
-                        onChange={(e) => setLocationInput(e.target.value)}
-                      />
-                    </div>
-                    <button type="submit" disabled={startingChat} className="doodle-btn">
-                      {startingChat ? "..." : "Let's talk!"}
-                    </button>
-                  </form>
-                </div>
-
-                <div className="doodle-card-back">
+                <div className="doodle-card-front" style={{ backgroundColor: "var(--paper-back)" }}>
                   <div className="doodle-title doodle-title-alt">Join Us!</div>
                   <form className="doodle-form" onSubmit={handlePermanentAuth}>
                     <div className="doodle-input-wrapper">
@@ -973,19 +931,14 @@ export function App() {
             <form onSubmit={handleSendMessage} className="p-4 border-t border-gray-100 bg-white flex gap-2">
               <input
                 type="text"
-                disabled={isTempLimitReached}
                 value={messageText}
                 onChange={(e) => setMessageText(e.target.value)}
-                placeholder={
-                  isTempLimitReached
-                    ? "Create a Permanent account to continue..."
-                    : "Type your message to Kishan..."
-                }
-                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-gray-100 disabled:cursor-not-allowed"
+                placeholder="Type your message to Kishan..."
+                className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <button
                 type="submit"
-                disabled={sending || !messageText.trim() || isTempLimitReached}
+                disabled={sending || !messageText.trim()}
                 className="px-4 py-2.5 rounded-xl bg-[#111827] text-white hover:bg-blue-600 transition-colors disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
