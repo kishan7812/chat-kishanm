@@ -77,6 +77,7 @@ export function App() {
   // Admin state
   const [allChats, setAllChats] = useState<ChatRoom[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  const [adminFilter, setAdminFilter] = useState<"all" | "temp" | "permanent">("all");
 
   // Shared messages state
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -457,14 +458,32 @@ export function App() {
         <div className="flex-1 max-w-6xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 p-4 sm:p-6">
           {/* Left: Chat List */}
           <div className="md:col-span-4 bg-[#161616] rounded-2xl border border-white/10 overflow-hidden flex flex-col max-h-[78vh]">
-            <div className="p-4 border-b border-white/10 font-bold text-sm text-white">
-              All Conversations
+            <div className="p-4 border-b border-white/10 space-y-3">
+              <div className="font-bold text-sm text-white">All Conversations</div>
+              <div className="grid grid-cols-3 gap-1 bg-[#0d0d0d] p-1 rounded-xl border border-white/10 text-xs font-semibold">
+                {(["all", "temp", "permanent"] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setAdminFilter(tab)}
+                    className={`py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
+                      adminFilter === tab
+                        ? "bg-blue-600 text-white"
+                        : "text-gray-400 hover:text-white"
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-white/10">
-              {allChats.length === 0 && (
-                <p className="p-6 text-xs text-gray-500 text-center">No chats yet.</p>
+              {allChats.filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter).length === 0 && (
+                <p className="p-6 text-xs text-gray-500 text-center">No {adminFilter === "all" ? "" : adminFilter} chats yet.</p>
               )}
-              {allChats.map((chat) => (
+              {allChats
+                .filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter)
+                .map((chat) => (
                 <div
                   key={chat.id}
                   onClick={() => setSelectedChatId(chat.id)}
