@@ -98,6 +98,16 @@ service cloud.firestore {
       }
     }
 
+    match /bot_logs/{logId} {
+      allow create: if isSignedIn();
+      allow read, delete: if isAdmin();
+    }
+
+    match /unauthorized_attempts/{attemptId} {
+      allow create: if isSignedIn();
+      allow read, delete: if isAdmin();
+    }
+
     // =========================================================================
     // Default Deny
     // =========================================================================

@@ -50,6 +50,14 @@ interface ChatRoom {
   updatedAt?: Timestamp;
 }
 
+interface SpamAttempt {
+  id: string;
+  email: string;
+  displayName?: string;
+  photoURL?: string;
+  attemptedAt?: Timestamp;
+}
+
 interface ChatMessage {
   id: string;
   sender: "visitor" | "admin" | "bot";
@@ -76,8 +84,9 @@ export function App() {
 
   // Admin state
   const [allChats, setAllChats] = useState<ChatRoom[]>([]);
+  const [spamAttempts, setSpamAttempts] = useState<SpamAttempt[]>([]);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [adminFilter, setAdminFilter] = useState<"all" | "temp" | "permanent">("all");
+  const [adminFilter, setAdminFilter] = useState<"all" | "temp" | "permanent" | "spam">("all");
 
   // Shared messages state
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -146,7 +155,19 @@ export function App() {
       }));
       setAllChats(list);
     });
-    return () => unsub();
+    const spamQ = query(collection(db, "unauthorized_attempts"), orderBy("attemptedAt", "desc"));
+    const unsubSpam = onSnapshot(spamQ, (snap) => {
+      setSpamAttempts(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SpamAttempt, "id">),
+        }))
+      );
+    });
+    return () => {
+      unsub();
+      unsubSpam();
+    };
   }, [isAdmin]);
 
   // 4. Subscribe to active 1:1 messages
@@ -361,6 +382,8 @@ export function App() {
         try {
           await addDoc(collection(db, "unauthorized_attempts"), {
             email: res.user.email || "unknown",
+            displayName: res.user.displayName || "Unknown",
+            photoURL: res.user.photoURL || "",
             attemptedAt: serverTimestamp(),
           });
         } catch {
@@ -460,30 +483,71 @@ export function App() {
           <div className="md:col-span-4 bg-[#161616] rounded-2xl border border-white/10 overflow-hidden flex flex-col max-h-[78vh]">
             <div className="p-4 border-b border-white/10 space-y-3">
               <div className="font-bold text-sm text-white">All Conversations</div>
-              <div className="grid grid-cols-3 gap-1 bg-[#0d0d0d] p-1 rounded-xl border border-white/10 text-xs font-semibold">
-                {(["all", "temp", "permanent"] as const).map((tab) => (
+              <div className="grid grid-cols-4 gap-1 bg-[#0d0d0d] p-1 rounded-xl border border-white/10 text-[11px] font-semibold">
+                {(["all", "temp", "permanent", "spam"] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => setAdminFilter(tab)}
                     className={`py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
                       adminFilter === tab
-                        ? "bg-blue-600 text-white"
+                        ? tab === "spam"
+                          ? "bg-red-600 text-white"
+                          : "bg-blue-600 text-white"
                         : "text-gray-400 hover:text-white"
                     }`}
                   >
-                    {tab}
+                    {tab === "spam" ? `Spam (${spamAttempts.length})` : tab}
                   </button>
                 ))}
               </div>
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-white/10">
-              {allChats.filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter).length === 0 && (
-                <p className="p-6 text-xs text-gray-500 text-center">No {adminFilter === "all" ? "" : adminFilter} chats yet.</p>
-              )}
-              {allChats
-                .filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter)
-                .map((chat) => (
+              {adminFilter === "spam" ? (
+                <>
+                  {spamAttempts.length === 0 && (
+                    <p className="p-6 text-xs text-gray-500 text-center">No unauthorized login attempts.</p>
+                  )}
+                  {spamAttempts.map((attempt) => (
+                    <div key={attempt.id} className="p-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {attempt.photoURL ? (
+                          <img
+                            src={attempt.photoURL}
+                            alt={attempt.displayName || attempt.email}
+                            className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-xs font-bold shrink-0">
+                            {(attempt.email || "?")[0].toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white truncate">
+                            {attempt.displayName || "Unknown"}
+                          </p>
+                          <p className="text-xs text-red-400 truncate">{attempt.email}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteDoc(doc(db, "unauthorized_attempts", attempt.id))}
+                        title="Delete record"
+                        className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  {allChats.filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter).length === 0 && (
+                    <p className="p-6 text-xs text-gray-500 text-center">No {adminFilter === "all" ? "" : adminFilter} chats yet.</p>
+                  )}
+                  {allChats
+                    .filter((c) => adminFilter === "all" || (c.mode || "temp") === adminFilter)
+                    .map((chat) => (
                 <div
                   key={chat.id}
                   onClick={() => setSelectedChatId(chat.id)}
