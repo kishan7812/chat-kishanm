@@ -495,7 +495,7 @@ export function App() {
         </div>
 
         <footer className="w-full bg-black text-white border-t border-white/10 px-6 py-8">
-          <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="max-w-5xl mx-auto flex flex-col-reverse md:flex-row items-center justify-between gap-6">
             <div className="flex justify-center md:justify-start px-6">
               <div className="loader-wrapper !m-0 px-4">
                 <span className="loader-letter">k</span>
