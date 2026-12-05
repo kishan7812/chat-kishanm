@@ -496,7 +496,7 @@ export function App() {
 
         <footer className="w-full bg-black text-white border-t border-white/10 px-6 py-8">
           <div className="max-w-5xl mx-auto flex flex-col-reverse md:flex-row items-center justify-between gap-6">
-            <div className="flex justify-center md:justify-start px-6">
+            <div className="flex justify-center md:justify-start px-6 pointer-events-none select-none">
               <div className="loader-wrapper !m-0 px-4">
                 <span className="loader-letter">k</span>
                 <span className="loader-letter">i</span>
@@ -508,7 +508,7 @@ export function App() {
               </div>
             </div>
 
-            <div className="text-center md:text-right space-y-2 max-w-md">
+            <div className="relative z-10 text-center md:text-right space-y-2 max-w-md">
               <p className="text-xs sm:text-sm font-semibold text-white">
                 Private 1:1 Direct Chat &bull; End-to-End Isolated
               </p>
