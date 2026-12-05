@@ -198,11 +198,17 @@ export function App() {
   // Visitor: Start Temp 1:1 chat (5-hour expiry)
   const handleStartChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !nameInput.trim() || !locationInput.trim()) return;
+    if (!nameInput.trim() || !locationInput.trim()) return;
     setStartingChat(true);
     try {
+      let currentUser = auth.currentUser;
+      if (!currentUser) {
+        const cred = await signInAnonymously(auth);
+        currentUser = cred.user;
+        setUser(currentUser);
+      }
       const roomData = {
-        visitorUid: user.uid,
+        visitorUid: currentUser.uid,
         visitorName: nameInput.trim(),
         visitorLocation: locationInput.trim(),
         mode: "temp" as const,
@@ -212,8 +218,8 @@ export function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(db, "chats", user.uid), roomData);
-      setVisitorRoom({ id: user.uid, ...roomData } as unknown as ChatRoom);
+      await setDoc(doc(db, "chats", currentUser.uid), roomData);
+      setVisitorRoom({ id: currentUser.uid, ...roomData } as unknown as ChatRoom);
     } catch (err: unknown) {
       const msg = (err as { message?: string })?.message || String(err);
       console.error("Failed to create chat:", err);
